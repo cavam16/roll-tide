@@ -188,7 +188,9 @@ async function fillDay(id, w, my) {
   } catch { fill(id); }
 }
 const face = m => m.photo ? `<img class="face" src="${esc(small(m.photo, 128))}" alt="" loading="lazy" onerror="this.removeAttribute('src')">` : '<span class="face"></span>';
-const small = (u, w) => window.CONFIG.img?.[u] || (/^https:\/\/a\.espncdn\.com\/i\//.test(u) ? `https://a.espncdn.com/combiner/i?img=${u.slice(23)}&w=${w}&h=${Math.round(w * .73)}` : u);
+const small = (u, w) => window.CONFIG.img?.[u] || (/^https:\/\/a\.espncdn\.com\/i\//.test(u) ? `https://a.espncdn.com/combiner/i?img=${u.slice(21)}&w=${w}&h=${Math.round(w * .73)}` : u);
+// If ESPN's shrinker stops answering, use the full-size picture before giving up on it.
+addEventListener('error', e => { const i = e.target, m = i?.tagName === 'IMG' && !i.dataset.full && /^https:\/\/a\.espncdn\.com\/combiner\/i\?img=(\/i\/[^&]+)/.exec(i.src); if (m) { e.stopImmediatePropagation(); i.dataset.full = 1; i.src = 'https://a.espncdn.com' + m[1]; } }, true);
 const man = m => `<div class="man">${face(m)}<span><b>${esc(m.name)}</b><small>${esc(m.line?.replace(/\b1 (sack|tackle|interception)s\b/g, '1 $1') || `${m.pos}, ${m.teamName}`)}</small></span><small style="text-align:end">${esc(m.game || '')}</small></div>`;
 async function fillNfl(id, w, my) {
   try { const s = await TD('tideSunday')(); if (my !== gen) return; fill(id, `<button class="c wide tap" style="--w:${w};--i:4" data-a="nfl"><span class="k">Tide in the NFL</span><h2>${s.stars.length ? `Best of ${s.label || 'week ' + s.week}` : `${s.count} Alabama men in the league`}</h2><div class="men">${(s.stars.length ? s.stars : [...s.men, ...s.men].slice(dayNum() * 3 % s.men.length)).slice(0, 3).map(man).join('')}</div><span class="foot">See all ${s.count}</span></button>`); } catch { fill(id); }
@@ -412,8 +414,13 @@ async function team(my) {
       const [s, p] = await Promise.all([TD('sec')(true), TD('polls')(true).catch(() => [])]), post = [11, 0].includes(new Date().getMonth()) ? await TD('bracket')(sched.year, true).catch(() => []) : [];
       show(`${post.length ? `<section class="c" style="animation:none"><h2>The playoff</h2>${bracketHtml(post)}</section>` : ''}<div class="grid" style="padding:0;margin:0;max-width:none"><section class="c wide" style="--w:7;animation:none"><h2>SEC standings</h2><table class="tbl"><thead><tr><th></th><th>SEC</th><th>Overall</th></tr></thead><tbody>${s.map(x => `<tr class="${x.id === BAMA ? 'me' : ''}"><td><img src="${esc(small(https(x.logo), 80))}" alt="" onerror="this.style.visibility='hidden'">${esc(x.team)}</td><td>${esc(x.conf)}</td><td>${esc(x.all)}</td></tr>`).join('')}</tbody></table></section>${p.slice(0, 1).map(q => `<section class="c wide" style="--w:5;animation:none"><h2>${esc(q.name)}</h2><p class="soft">${esc(q.week)}</p><table class="tbl"><tbody>${q.ranks.slice(0, 15).map(x => `<tr class="${x.id === BAMA ? 'me' : ''}"><td><span class="num" style="font-size:28px;width:34px;flex:none">${x.n}</span>${esc(x.team)}</td><td>${esc(x.rec)}</td></tr>`).join('')}</tbody></table></section>`).join('')}</div>`);
     } else {
-      const s = await TD('tideSunday')(true), by = {}, seen = new Set(s.stars.map(m => m.id)); s.men.filter(m => !seen.has(m.id)).forEach(m => (by[m.teamName] ||= []).push(m));
-      show(`<div class="grid" style="padding:0;margin:0;max-width:none">${s.stars.length ? `<section class="c wide" style="--w:12;animation:none"><h2>${cap(s.label || 'week ' + s.week)}, best days first</h2><div class="men">${s.stars.map(man).join('')}</div></section>` : ''}${Object.keys(by).length ? `<section class="c wide" style="--w:12;animation:none"><h2>Also in the league</h2><div class="men" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:4px 34px">${Object.keys(by).sort().flatMap(k => by[k]).map(man).join('')}</div></section>` : ''}</div>`);
+      const nfl = s => {
+        const by = {}, seen = new Set(s.stars.map(m => m.id)); s.men.filter(m => !seen.has(m.id)).forEach(m => (by[m.teamName] ||= []).push(m));
+        show(`<div class="grid" style="padding:0;margin:0;max-width:none">${s.stars.length ? `<section class="c wide" style="--w:12;animation:none"><h2>${cap(s.label || 'week ' + s.week)}, best days first</h2><div class="men">${s.stars.map(man).join('')}</div></section>` : ''}${Object.keys(by).length ? `<section class="c wide" style="--w:12;animation:none"><h2>Also in the league</h2><div class="men" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:4px 34px">${Object.keys(by).sort().flatMap(k => by[k]).map(man).join('')}</div></section>` : ''}</div>`);
+      };
+      // Up at once from the list on hand. The full check is 32 team rosters, so it runs behind and only redraws if someone moved.
+      const a = await TD('tideSunday')(); nfl(a);
+      if (!SAVED) TD('tideSunday')(true).then(b => { if (my === gen && JSON.stringify([a.men, a.stars]) !== JSON.stringify([b.men, b.stars])) nfl(b); }).catch(() => {});
     }
   } catch { show('<p class="soft">That page isn\'t answering. Try again in a minute.</p>'); }
 }

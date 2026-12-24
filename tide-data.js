@@ -11,7 +11,13 @@ const DAY = 864e5, need = allow => { if (!allow) throw new Error('locked'); };
 
 /* 1. Tide in the NFL. NFL results are not Alabama spoilers, so this needs no lock. */
 // The list ships with the app; a full refresh is 32 calls, so it only runs when asked and at most once a week.
-const tideRoster = async fresh => { if (!fresh) return cache('nflRoster')?.v || (await fetch('data/tide-in-nfl.json')).json(); return kept('nflRoster', 7 * DAY, nflMen); };
+const tideRoster = async fresh => { const had = async () => cache('nflRoster')?.v || (await fetch('data/tide-in-nfl.json')).json(); return fresh ? kept('nflRoster', 7 * DAY, nflMen).catch(had) : had(); };
+// ESPN turns the page to next week days before it's played. Until one of our men has kicked off, stay on the week before.
+const began = (sb, on) => sb.events.some(e => e.status.type.state !== 'pre' && e.competitions[0].competitors.some(c => on[c.team.id]));
+async function lastWeek(sb) {
+  const n = sb.week?.number, t = sb.season?.type; if (!n || !(t === 2 && n > 1 || t === 3)) return sb;
+  return get(`${NFL}/scoreboard?seasontype=${n > 1 ? t : 2}&week=${n > 1 ? n - 1 : 18}`).then(x => x.events?.length ? x : sb).catch(() => sb);
+}
 const nflMen = async () => {
   const teams = (await get(NFL + '/teams')).sports[0].leagues[0].teams.map(t => t.team.id), out = [];
   const rs = await pool(teams, 6, id => get(`${NFL}/teams/${id}/roster`));
@@ -28,8 +34,8 @@ const LINE = {   // box score group -> plain words + a rough "how big a day" sco
   kicking: (s, n) => [`${s.FG} field goals, ${s.PTS} points`, n(s.PTS)],
   punting: (s, n) => [`${s.NO} punts, ${s.AVG} average`, 1] };
 async function tideSunday(fresh) {
-  const [men, sb] = await Promise.all([tideRoster(fresh), get(NFL + '/scoreboard')]);
-  const on = {}; men.forEach(m => (on[m.teamId] ||= []).push(m));
+  let [men, sb] = await Promise.all([tideRoster(fresh), get(NFL + '/scoreboard')]);
+  const on = {}; men.forEach(m => (on[m.teamId] ||= []).push(m)); if (!began(sb, on)) sb = await lastWeek(sb);
   const week = sb.week?.number, type = sb.season?.type ?? sb.leagues?.[0]?.season?.type?.type, label = type === 3 ? ['', 'wild card weekend', 'the divisional round', 'championship Sunday', 'the Pro Bowl', 'the Super Bowl'][week] || 'the playoffs' : type === 1 ? 'the preseason' : 'week ' + week;
   // ESPN leaves the last game up all summer; after ten days it is old news.
   const games = sb.events.filter(e => e.status.type.state !== 'pre' && Date.now() - Date.parse(e.date) < 10 * DAY && e.competitions[0].competitors.some(c => on[c.team.id]));
