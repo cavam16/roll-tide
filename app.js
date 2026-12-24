@@ -8,7 +8,11 @@ const save = (k, v) => { if (trying) return; try { localStorage.setItem('wr.' + 
 const uid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, DB = (window.CONFIG.databaseURL || '').trim().replace(/\/+$/, ''), SAVED = window.CONFIG.saved;
 const DAY = 864e5, https = u => String(u || '').replace(/^http:/, 'https:');
-async function net(u, o = {}, ms = 12000) { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { return await fetch(u, { ...o, signal: c.signal }); } finally { clearTimeout(t); } }
+// The clock runs until the whole answer is in: a download can stall halfway and would otherwise hang for good.
+async function net(u, o = {}, ms = 12000) {
+  const c = new AbortController(); let t = setTimeout(() => c.abort(), ms);
+  try { const r = await fetch(u, { ...o, signal: c.signal }); clearTimeout(t); t = setTimeout(() => c.abort(), 25000); const b = await r.arrayBuffer(); return new Response(b.byteLength ? b : null, { status: r.status, headers: r.headers }); } finally { clearTimeout(t); }
+}
 const json = async u => { const r = await net(u); if (!r.ok) throw new Error('feed ' + r.status); return r.json(); };
 // The preview reads saved answers; the real app asks ESPN.
 const saved = {}, TD = name => async (...a) => { if (!SAVED) return window.TideData[name](...a); const u = SAVED[+(name === 'roster')]; return (await (saved[u] ||= json(u)))[name]; };
@@ -46,7 +50,7 @@ const room = load('room', {}); let outbox = load('outbox', []), flushing = null,
 const base = gid => `${DB}/family/${encodeURIComponent(cfg.code)}/games/${gid}`, shared = gid => room[gid] || (room[gid] = {});
 function setIn(o, path, v) { const k = path.split('/'); k.slice(0, -1).forEach(x => o = o[x] || (o[x] = {})); if (v === null) delete o[k.at(-1)]; else o[k.at(-1)] = v; }
 function put(gid, path, v) {
-  wrote++; setIn(shared(gid), path, v); save('room', room); if (!DB || trying) return;
+  wrote++; setIn(shared(gid), path, v); save('room', room); if (trying) return; // with no database yet it queues here, and goes out once there is one
   outbox = outbox.filter(x => !(x.gid === gid && x.path === path)); outbox.push({ gid, path, v }); save('outbox', outbox); flush();
 }
 // Refused (401, 403, 404) means the database isn't set up right yet, so messages wait here instead of being lost.
@@ -70,6 +74,16 @@ async function dbCheck() {
   try { const r = await net(`${base('deep')}.json`, {}, 8000); t = r.ok ? 'The shared database is connected.' : r.status === 401 || r.status === 403 ? 'The shared database is refusing this app. Paste in the rules from the README and publish them.' : 'That database address isn\'t right. Check it in config.js.'; if (r.ok) flush(); } catch {}
   if (e.isConnected) e.textContent = t;
 }
+// Before December 25 the queue only filled once a database was connected. Pick up anything this device wrote until then, once.
+function gather() {
+  if (!cfg || load('gathered', false)) return; const me = cfg.role, add = (gid, path, v) => outbox.some(x => x.gid === gid && x.path === path) || outbox.push({ gid, path, v });
+  for (const [gid, r] of Object.entries(room)) {
+    if (gid === 'deep') { Object.keys(r).forEach(n => r[n]?.[me] && add(gid, `${n}/${me}`, r[n][me])); continue; }
+    if (gid === 'home') { if (me === 'live' && r.note) add(gid, 'note', r.note); continue; }
+    if (r.picks?.[me]) add(gid, 'picks/' + me, r.picks[me]); if (me === 'later' && r.progress) add(gid, 'progress', r.progress); Object.entries(r.notes || {}).forEach(([id, n]) => n?.from === me && add(gid, 'notes/' + id, n));
+  }
+  save('outbox', outbox); save('gathered', true);
+}
 const pending = (gid, id) => DB && outbox.some(x => x.gid === gid && x.path.startsWith(`notes/${id}`));
 
 /* ---------- schedule ---------- */
@@ -86,8 +100,10 @@ async function askSched() {
   try {
     const of = async (y, t) => (await get(`/teams/${BAMA}/schedule?season=${y}&seasontype=${t}`)).events, y0 = sched?.year, ahead = y0 && of(y0, 2).catch(() => null), now = await get(`/teams/${BAMA}/schedule`), m = new Map(), main = async y => y === y0 && await ahead || of(y, 2);
     let y = now.season.year, evs = [...await main(y), ...now.events];
+    if (!evs.length && sched) throw 0;
     // ESPN turns to the new year in February. Last season stays on the page until the new one kicks off.
     if (!evs.some(e => e.competitions[0].status.type.state !== 'pre')) { y--; evs = [...(await Promise.all([main(y), of(y, 3)])).flat(), ...evs]; }
+    if (sched && (!evs.length || y < sched.year)) throw 0; // a blank answer: keep the season already on the device
     evs.forEach(e => { try { m.set(String(e.id), readEvent(e)); } catch {} });
     if (!m.size) throw 0;
     // The feed moves on to a new season on its own. A game still on his recorder stays here, covered, until he finishes it.
@@ -95,7 +111,7 @@ async function askSched() {
     sched = { year: y, games: [...m.values()].sort((a, b) => Date.parse(a.date) - Date.parse(b.date)) }; schedAt = Date.now(); save('sched', sched);
     // First run: everything but the newest game counts as watched.
     if (!load('seeded', false)) { sched.games.filter(g => g.done).slice(0, -1).forEach(g => G(g.id).status ||= 'seen'); saveGames(); save('seeded', true); }
-  } catch {}
+  } catch { gaps = true; }
 }
 const started = g => (!g.off || g.us + g.them > 0) && (g.done || g.live || !g.tbd && Date.parse(g.date) - 9e5 < Date.now());
 const unseen = () => isDad() && sched ? sched.games.filter(g => started(g) && G(g.id).status !== 'seen') : [];
@@ -126,7 +142,7 @@ function modal(html, cls = 'sheet', hold) { dlg.className = cls; hold ? dlg.data
 dlg.addEventListener('close', () => { dlg.innerHTML = ''; fq = 0; }); dlg.addEventListener('cancel', e => { if (dlg.dataset.hold) e.preventDefault(); });
 const top = (t, x = true) => `<div class="tp"><h2>${t}</h2>${x ? `<button class="rnd" data-a="close" aria-label="Close">${icon('close')}</button>` : ''}</div>`;
 function sure(q, sub, yes, no, fn) { modal(`<div class="form">${top(q, false)}<p class="soft">${sub}</p><div class="row"><button class="btn" data-a="yes">${yes}</button><button class="btn g" data-a="close">${no}</button></div></div>`); actions.yes = () => { dlg.close(); fn(); }; }
-on('close', () => dlg.close()); on('tab', k => go(k)); on('settings', () => settings());
+on('close', () => dlg.close()); on('tab', k => { if (view === 'settings') Song.stop(); go(k); }); on('settings', () => settings());
 const root = document.documentElement, been = new Set();
 // Once the first page is up and the device is idle, open what the other pages will want.
 let warmed = false;
@@ -135,8 +151,11 @@ function warm() {
   const idle = window.requestIdleCallback || (f => setTimeout(f, 200)), jobs = [...['lights', 'desk', 'us', 'fence', 'stands', 'field'].map(p => () => photo(p)), () => file('history'), () => file('games'), () => getMoves(), () => newsData(), () => TD('roster')()];
   const next = () => { const j = jobs.shift(); if (j) idle(() => Promise.resolve(j()).catch(() => {}).then(next)); }; setTimeout(next, 1500);
 }
+let gaps = false; // drawn with no network, or one that wasn't answering yet, so it has gaps to fill once there is one
+// The same page once more, quietly, with his place kept.
+function again() { gaps = !navigator.onLine; const my = ++gen, y = scrollY; root.classList.add('still'); PAGES[tab](my); if (y) requestAnimationFrame(() => my === gen && scrollTo(0, y)); }
 async function go(k) {
-  stopGame(); tab = k; view = null; const my = ++gen, draw = () => { if (my === gen && !view) PAGES[k](my); };
+  gaps = !navigator.onLine; stopGame(); tab = k; view = null; const my = ++gen, draw = () => { if (my === gen && !view) PAGES[k](my); };
   scrollTo(0, 0);
   root.classList.toggle('still', been.has(k)); been.add(k); // cards rise into place once per page, then they are simply there
   // Scores need a fresh schedule. Everything else can show at once from the saved one, still covered, and fill in when the answer comes.
@@ -286,7 +305,7 @@ async function today(my) {
   if (post) TD('bracket')(sched.year, true).then(b => my === gen && b.length && fill('brk', `<section class="c wide" style="--w:12"><h2>The playoff</h2>${bracketHtml(b)}</section>`)).catch(() => {});
   const stale = last && Date.now() - Date.parse(last.date) > 100 * DAY;
   if (next?.id && open) TD('scout')(next.oid, sched.year, true).then(s => my === gen && fill('scout', `<section class="c" style="--w:4"><span class="k">Know the other side</span><h2>${esc(s.team)}${stale ? '' : `, ${esc(s.record)}`}</h2><p class="soft">${esc(s.ppg)} points a game${stale ? ' last season' : ''}</p><div class="men">${s.men.map(x => man({ ...x, line: `${x.what}: ${x.line}` })).join('')}</div></section>`)).catch(() => {});
-  if (g || next?.id) pull((g || next).id); pull('deep');
+  if (g || next?.id) { const id = (g || next).id, was = JSON.stringify(shared(id)); pull(id).then(() => my === gen && !view && !dlg.open && JSON.stringify(shared(id)) !== was && again()); } pull('deep');
   if (dg) pull(dg.id).then(() => { const p = shared(dg.id).progress, r = said(dg.id).at(-1); if (my === gen && !view) fill('dd', (p || r) && Date.now() - (r?.at || p.at) < 14 * DAY && `<button class="c red tap" style="--w:4" data-a="open" data-v="${dg.id}"><span class="k">${esc(vs(dg))}</span><h2>${esc(cfg.other)} ${p?.done ? 'finished it' : p ? `is at ${Q(p.q)}${p.q > 4 ? '' : ', ' + p.clock}` : 'wrote back'}</h2>${r ? `<p class="soft">"${esc(r.said)}"</p>` : ''}<span class="foot">Open the sideline</span></button>`); });
 }
 
@@ -346,7 +365,8 @@ async function getMoves() {
   return Promise.race([ask, new Promise(r => setTimeout(() => { r(moves); ask.then(m => { if (tab === 'roster' && !view && !dlg.open && scrollY < 200 && JSON.stringify(m) !== had) { root.classList.add('still'); rosterTab(++gen); } }); }, 400))]);
 }
 const D8 = s => new Date(s + 'T12:00'), on8 = s => D8(s).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }), days8 = s => Math.round((mid(D8(s)) - mid(Date.now())) / DAY);
-const phase = m => !m?.window ? 'off' : days8(m.window[0]) > 0 ? 'before' : days8(m.window[1]) >= 0 ? 'open' : 'after';
+// With no dates on file for a new year, the portal still has its page in December and January, just no countdown.
+const phase = m => !m ? 'off' : !m.window ? [11, 0].includes(new Date().getMonth()) ? 'now' : 'off' : days8(m.window[0]) > 0 ? 'before' : days8(m.window[1]) >= 0 ? 'open' : 'after';
 const POS = { QB: 'Quarterback', RB: 'Running back', WR: 'Wide receiver', TE: 'Tight end', OT: 'Offensive tackle', IOL: 'Offensive lineman', OL: 'Offensive lineman', OG: 'Guard', C: 'Center', DL: 'Defensive lineman', DT: 'Defensive tackle', DE: 'Defensive end', EDGE: 'Edge rusher', LB: 'Linebacker', CB: 'Cornerback', S: 'Safety', DB: 'Defensive back', ATH: 'Athlete', K: 'Kicker', P: 'Punter', PK: 'Kicker', LS: 'Long snapper' }, posOf = p => POS[p] || p || '';
 const rated = n => n ? `<span class="stars" role="img" aria-label="${n} stars">${'★'.repeat(n)}</span>` : '', crest = (id, w = 60) => id ? `<img class="cr" src="${esc(small(`https://a.espncdn.com/i/teamlogos/ncaa/500/${id}.png`, w * 2))}" alt="" onerror="this.style.visibility='hidden'">` : '';
 const ago = t => { const n = Math.round((mid(Date.now()) - mid(t)) / DAY); return n <= 0 ? 'Today' : n === 1 ? 'Yesterday' : new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
@@ -372,11 +392,11 @@ function portalHtml(m, ph) {
 }
 async function rosterTab(my) {
   if (!document.getElementById('rt')) page('<div class="wrap soft"><p>Loading…</p></div>'); const y = scrollY, m = await getMoves(); if (my !== gen) return;
-  const ph = phase(m), w = m?.window, next = m && ph === 'after' && m.next?.length, cls = m && (next ? m.next : m.class) || [], cy = m && (next ? m.year + 1 : m.year);
-  const parts = [m && ph !== 'off' && ['portal', 'Portal'], cls.length && ['class', `Class of ${cy}`], ['men', 'Players']].filter(Boolean); if (ph === 'after' && cls.length) parts.sort((a, b) => (b[0] === 'class') - (a[0] === 'class'));
+  const ph = phase(m), w = m?.window, next = m && ph === 'after' && m.next || [], cls = m?.class || [], cy = m?.year, name = y => next.length ? `${y}` : `Class of ${y}`;
+  const parts = [m && ph !== 'off' && ['portal', 'Portal'], cls.length && ['class', name(cy)], next.length && ['next', name(cy + 1)], ['men', 'Players']].filter(Boolean); if (ph === 'after') parts.sort((a, b) => (a[0] === 'portal') - (b[0] === 'portal'));
   const part = parts.some(p => p[0] === rosterPart) ? rosterPart : parts[0][0], n = w && (ph === 'before' ? days8(w[0]) : days8(w[1]) + 1);
-  const say = ph === 'before' ? `<div class="cd"><span class="num">${n}</span><p>${n === 1 ? 'day' : 'days'} until the<br>portal opens<br><b>${on8(w[0])}</b></p></div>` : ph === 'open' ? `<p class="k">The portal is open</p><div class="cd"><span class="num">${n}</span><p>${n === 1 ? 'day left' : 'days left'}<br><b>Closes ${on8(w[1])}</b></p></div>` : cls.length ? `<h1 class="big">The class<br>of ${cy}</h1><p>${cls.length} ${early(cy) ? 'committed so far' : 'signed with Alabama'}.</p>` : '<h1 class="big">The roster</h1>';
-  page(`<section class="hero split chair"><div class="l">${say}</div><div class="p">${pic('desk', '52% 56%')}</div></section><div class="wrap" id="rt" style="padding-top:26px">${parts.length > 1 ? `<div class="seg" role="group" aria-label="Roster pages">${parts.map(([k, l]) => `<button data-a="rp" data-v="${k}" aria-pressed="${part === k}">${l}</button>`).join('')}</div>` : ''}<div id="rb" style="display:grid;gap:22px">${part === 'portal' ? portalHtml(m, ph) : part === 'class' ? classHtml(cls, cy) : '<p class="soft">Loading…</p>'}</div>${m && part !== 'men' ? `<p class="soft fine">Checked ${new Date(m.at).toLocaleString('en-US', { weekday: 'long', hour: 'numeric', minute: '2-digit' })}. ${part === 'portal' ? '"Reported" means the papers have it before the portal does. ' : ''}From College Football Data.</p>` : ''}</div>`, true);
+  const say = ph === 'before' ? `<div class="cd"><span class="num">${n}</span><p>${n === 1 ? 'day' : 'days'} until the<br>portal opens<br><b>${on8(w[0])}</b></p></div>` : ph === 'open' ? `<p class="k">The portal is open</p><div class="cd"><span class="num">${n}</span><p>${n === 1 ? 'day left' : 'days left'}<br><b>Closes ${on8(w[1])}</b></p></div>` : ph === 'now' ? '<h1 class="big">The portal</h1>' : cls.length ? `<h1 class="big">The class<br>of ${cy}</h1><p>${cls.length} ${early(cy) ? 'committed so far' : 'signed with Alabama'}.</p>` : '<h1 class="big">The roster</h1>';
+  page(`<section class="hero split chair"><div class="l">${say}</div><div class="p">${pic('desk', '52% 56%')}</div></section><div class="wrap" id="rt" style="padding-top:26px">${parts.length > 1 ? `<div class="seg" role="group" aria-label="Roster pages">${parts.map(([k, l]) => `<button data-a="rp" data-v="${k}" aria-pressed="${part === k}">${l}</button>`).join('')}</div>` : ''}<div id="rb" style="display:grid;gap:22px">${part === 'portal' ? portalHtml(m, ph) : part === 'class' ? classHtml(cls, cy) : part === 'next' ? classHtml(next, cy + 1) : '<p class="soft">Loading…</p>'}</div>${m && part !== 'men' ? `<p class="soft fine">Checked ${new Date(m.at).toLocaleString('en-US', { weekday: 'long', hour: 'numeric', minute: '2-digit' })}. ${part === 'portal' ? '"Reported" means the papers have it before the portal does. ' : ''}From College Football Data.</p>` : ''}</div>`, true);
   if (y > 200) scrollTo(0, y); const rb = document.getElementById('rb');
   if (part === 'men') try {
     const l0 = await TD('roster')(); if (my !== gen) return; roster = l0; const S = [['offense', 'Offense'], ['defense', 'Defense'], ['specialTeam', 'Kickers']], l = l0.filter(a => a.side === rosterSide).sort((a, b) => (!!b.photo - !!a.photo) || (+a.no || 99) - (+b.no || 99));
@@ -404,15 +424,18 @@ async function team(my) {
     if (t === 'season') {
       const done = sched.games.filter(g => g.done);
       show(seasonHtml(done, `The ${sched.year} season`, '<div class="stats" id="nums" hidden></div>'));
-      const cats = (await get(`/teams/${BAMA}/statistics?season=${sched.year}`)).results.stats.categories, f = (c, n) => cats.find(x => x.name === c)?.stats.find(x => x.name === n)?.displayValue;
-      fill('nums', `<div class="stats">${[['Points a game', f('scoring', 'totalPointsPerGame')], ['Passing yards a game', f('passing', 'netPassingYardsPerGame')], ['Rushing yards a game', f('rushing', 'rushingYardsPerGame')], ['Third downs made', f('miscellaneous', 'thirdDownConvPct') && Math.round(f('miscellaneous', 'thirdDownConvPct')) + '%'], ['Sacks', f('defensive', 'sacks')], ['Interceptions', f('defensiveInterceptions', 'interceptions')]].filter(x => x[1]).map(([l, v]) => `<div class="c"><span class="num">${esc(v)}</span><span class="soft">${l}</span></div>`).join('')}</div>`);
+      try {
+        const cats = (await get(`/teams/${BAMA}/statistics?season=${sched.year}`)).results.stats.categories, f = (c, n) => cats.find(x => x.name === c)?.stats.find(x => x.name === n)?.displayValue;
+        fill('nums', `<div class="stats">${[['Points a game', f('scoring', 'totalPointsPerGame')], ['Passing yards a game', f('passing', 'netPassingYardsPerGame')], ['Rushing yards a game', f('rushing', 'rushingYardsPerGame')], ['Third downs made', f('miscellaneous', 'thirdDownConvPct') && Math.round(f('miscellaneous', 'thirdDownConvPct')) + '%'], ['Sacks', f('defensive', 'sacks')], ['Interceptions', f('defensiveInterceptions', 'interceptions')]].filter(x => x[1]).map(([l, v]) => `<div class="c"><span class="num">${esc(v)}</span><span class="soft">${l}</span></div>`).join('')}</div>`);
+      } catch { fill('nums'); }
     } else if (t === 'schedule') {
       const s = await file('schedule-2027'), up = sched.games.filter(g => !started(g) && !g.off && !(locked() && earned(g))), l = up.length ? up.map(g => ({ ...g, ha: g.home ? 'home' : 'away', city: title(g) })) : await window.TideData.nextSeason(2027, s).catch(() => s.map(g => ({ ...g, tbd: true })));
+      if (!l.some(g => until(g) >= 0)) return show('<h2>Next season</h2><p class="soft">The new schedule isn\'t out yet. It shows up here once it is.</p>');
       actions.ics = (_, b) => { if (SAVED) { b.textContent = 'Works in the real app'; return; } const u = URL.createObjectURL(new Blob([window.TideData.ics(l)], { type: 'text/calendar' })), a = document.createElement('a'); a.href = u; a.download = 'Alabama football.ics'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
       show(`<div style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap"><h2>${up.length ? 'Still to come' : 'The 2027 season'}</h2><button class="btn" data-a="ics">Add to my calendar</button></div><ul class="rows">${l.map(g => { const h = g.ha === 'home'; return `<li><div class="gr" ${h ? '' : 'style="background:var(--fill)"'}><span class="d">${day(g, { month: 'short' })}<b class="num">${day(g, { day: 'numeric' })}</b></span><span class="o big">${h ? '' : 'at '}${esc(g.opp)}<small>${esc(g.city)}${g.tbd ? '' : `, ${time(g)}`}${g.tv ? ' on ' + esc(g.tv) : ''}</small></span><img src="${esc(small(`https://a.espncdn.com/i/teamlogos/ncaa/500/${g.espnId || g.oid}.png`, 120))}" alt="" style="width:56px;height:56px;object-fit:contain" onerror="this.style.visibility='hidden'"><span class="soft">${h ? 'Home' : 'Away'}</span></div></li>`; }).join('')}</ul>${l.every(g => g.tbd) ? '<p class="soft">Times and channels show up here as the networks announce them.</p>' : ''}`);
     } else if (t === 'sec') {
       const [s, p] = await Promise.all([TD('sec')(true), TD('polls')(true).catch(() => [])]), post = [11, 0].includes(new Date().getMonth()) ? await TD('bracket')(sched.year, true).catch(() => []) : [];
-      show(`${post.length ? `<section class="c" style="animation:none"><h2>The playoff</h2>${bracketHtml(post)}</section>` : ''}<div class="grid" style="padding:0;margin:0;max-width:none"><section class="c wide" style="--w:7;animation:none"><h2>SEC standings</h2><table class="tbl"><thead><tr><th></th><th>SEC</th><th>Overall</th></tr></thead><tbody>${s.map(x => `<tr class="${x.id === BAMA ? 'me' : ''}"><td><img src="${esc(small(https(x.logo), 80))}" alt="" onerror="this.style.visibility='hidden'">${esc(x.team)}</td><td>${esc(x.conf)}</td><td>${esc(x.all)}</td></tr>`).join('')}</tbody></table></section>${p.slice(0, 1).map(q => `<section class="c wide" style="--w:5;animation:none"><h2>${esc(q.name)}</h2><p class="soft">${esc(q.week)}</p><table class="tbl"><tbody>${q.ranks.slice(0, 15).map(x => `<tr class="${x.id === BAMA ? 'me' : ''}"><td><span class="num" style="font-size:28px;width:34px;flex:none">${x.n}</span>${esc(x.team)}</td><td>${esc(x.rec)}</td></tr>`).join('')}</tbody></table></section>`).join('')}</div>`);
+      show(`${post.length ? `<section class="c" style="animation:none"><h2>The playoff</h2>${bracketHtml(post)}</section>` : ''}<div class="grid" style="padding:0;margin:0;max-width:none"><section class="c wide" style="--w:7;animation:none"><h2>SEC standings${sched.year ? `, ${sched.year}` : ''}</h2><table class="tbl"><thead><tr><th></th><th>SEC</th><th>Overall</th></tr></thead><tbody>${s.map(x => `<tr class="${x.id === BAMA ? 'me' : ''}"><td><img src="${esc(small(https(x.logo), 80))}" alt="" onerror="this.style.visibility='hidden'">${esc(x.team)}</td><td>${esc(x.conf)}</td><td>${esc(x.all)}</td></tr>`).join('')}</tbody></table></section>${p.slice(0, 1).map(q => `<section class="c wide" style="--w:5;animation:none"><h2>${esc(q.name)}</h2><p class="soft">${esc(q.week)}</p><table class="tbl"><tbody>${q.ranks.slice(0, 15).map(x => `<tr class="${x.id === BAMA ? 'me' : ''}"><td><span class="num" style="font-size:28px;width:34px;flex:none">${x.n}</span>${esc(x.team)}</td><td>${esc(x.rec)}</td></tr>`).join('')}</tbody></table></section>`).join('')}</div>`);
     } else {
       const nfl = s => {
         const by = {}, seen = new Set(s.stars.map(m => m.id)); s.men.filter(m => !seen.has(m.id)).forEach(m => (by[m.teamName] ||= []).push(m));
@@ -496,7 +519,7 @@ on('howwatch', () => modal(`<div class="form">${top('How it works')}<p><b>Watch 
 /* ---------- dad: match the clock ---------- */
 let W = null, wake = null, fq = 0;
 function stopGame() { if (W) { clearTimeout(W.timer); clearInterval(W.poll); W = null; } over.innerHTML = ''; document.body.classList.remove('game'); if (wake) { wake.release().catch(() => {}); wake = null; } }
-async function keepAwake() { try { const l = await navigator.wakeLock.request('screen'); if (!W && view !== 'gift') return l.release(); wake?.release().catch(() => {}); wake = l; } catch {} }
+async function keepAwake() { if (document.querySelector('.wrapd:not(.go1)')) return; try { const l = await navigator.wakeLock.request('screen'); if (!W && view !== 'gift') return l.release(); wake?.release().catch(() => {}); wake = l; } catch {} }
 async function openGame(id, browse) {
   stopGame(); view = 'game'; const my = ++gen; document.body.className = 'game'; app.innerHTML = '<div class="gm" style="place-items:center;grid-template-rows:1fr"><p style="font-size:22px">Getting the game ready…</p></div>'; scrollTo(0, 0);
   let s, g; try { s = await get('/summary?event=' + id); g = build(s); } catch { view = null; return my === gen && feedDown(); } await pull(id); if (my !== gen) return;
@@ -537,7 +560,7 @@ function reveal() {
   cue(from);
 }
 // What's worth stopping on: messages he hasn't opened, and Alabama touchdowns since his last tap. The rest he just watched.
-const bamaTd = i => { const o = Say.play(W.g, W.g.plays[i]); return o.td && o.side === 'Alabama' && o; };
+const bamaTd = i => { const o = Say.play(W.g, W.g.plays[i]); const us = W.g.home.id === BAMA ? 'home' : 'away'; return o.td && o.side === 'Alabama' && W.g.plays[i][us] - (W.g.plays[i - 1]?.[us] ?? 0) >= 6 && o; };
 function cue(from) { const u = heard().filter(n => n.from === 'live' && (n.i > from || !W.st.got?.includes(n.id))).map(n => n.i); W.queue = [...W.g.plays.keys()].filter(i => u.includes(i) || i > from && i <= W.st.pos && bamaTd(i)); nextUp(); }
 // Each message opens on its own play and stays until he moves on. With nothing to open, it rests where he said his TV was.
 function nextUp() {
@@ -620,7 +643,7 @@ on('reply', v => { const i = v.indexOf('|'); put(W.id, `notes/${v.slice(0, i)}/r
 function thread() {
   const l = heard(); modal(`<div class="form">${top(`You and ${esc(cfg.other)}`)}<div class="thread">${l.length ? l.map(n => `<p class="${n.from === 'later' ? 'me' : ''}">${esc(n.text)}<small>${esc(stamp(W.g.plays[n.i]))}${pending(W.id, n.id) ? '. Not sent yet' : ''}</small></p>${n.reply ? `<p class="me">${esc(n.reply)}</p>` : ''}`).join('') : `<span class="soft">Anything ${esc(cfg.other)} says about a play shows up here once you've seen it.</span>`}</div><label><span>Message</span><textarea id="wt" maxlength="500"></textarea></label><button class="btn" data-a="sendback">Send</button></div>`);
 }
-on('thread', thread); on('sendback', () => { const t = document.getElementById('wt').value.trim(); if (!t || !W) return; const p = W.g.plays[Math.max(0, W.st.pos)]; put(W.id, `notes/${uid(12)}`, { from: 'later', text: t, at: Date.now(), play: p.id }); thread(); });
+on('thread', thread); on('sendback', () => { const t = document.getElementById('wt').value.trim(); if (!t || !W) return; const p = W.g.plays[Math.max(0, W.st.pos)]; put(W.id, `notes/${uid(12)}`, { from: 'later', text: t, at: Date.now(), play: p.id }); thread(); flush().then(() => { if (W && dlg.open && document.getElementById('wt')?.value === '') thread(); }); });
 on('find', () => {
   const cur = W.g.plays[W.st.pos]; fq = fq || (cur ? Math.min(cur.q, 4) : 1); const ot = cur && (cur.q > 4 || W.g.plays[W.st.pos + 1]?.q > 4);
   modal(`<div class="form">${top('What does your TV say?')}<div class="qs">${[1, 2, 3, 4].map(q => `<button data-a="fq" data-v="${q}" aria-pressed="${fq === q}">${Q(q)}</button>`).join('')}</div><h3>Minutes left</h3><p class="soft">For 7:42, tap 7.</p><div class="mins">${Array.from({ length: 15 }, (_, i) => 14 - i).map(m => `<button data-a="fm" data-v="${m}">${m}</button>`).join('')}</div><button class="btn g" data-a="fend">The game's over</button>${ot ? '<p class="soft">In overtime, use the big button.</p>' : ''}</div>`);
@@ -672,7 +695,7 @@ on('about', v => {
   if (S.move && v) { const x = S.g.plays.find(q => q.id === v), k = S.move; S.move = null; put(S.id, `notes/${k}/play`, v); put(S.id, `notes/${k}/playAt`, x.at); return drawSide(); }
   S.play = v || null; drawSide(); if (v && innerWidth < 900) scrollTo({ top: 0, behavior: 'smooth' });
 }); on('move', id => { S.move = id || null; drawSide(); });
-on('quick', t => sealIt(t)); document.addEventListener('input', e => { if (e.target.id === 'msg') save('draft', { id: S.id, t: e.target.value }); }); on('unsend', id => { put(S.id, `notes/${id}`, null); drawSide(); });
+on('quick', t => sealIt(t)); document.addEventListener('input', e => { if (e.target.id === 'msg') save('draft', { id: S.id, t: e.target.value }); }); on('unsend', id => { put(S.id, `notes/${id}`, null); if (id === S.sent) { S.sent = null; const e = document.getElementById('sent'); if (e) e.textContent = ''; } drawSide(); });
 on('send', () => { const el = document.getElementById('msg'), t = el.value.trim(); if (!t) return el.focus(); if (sealIt(t)) { el.value = ''; el.blur(); save('draft', null); } });
 function sealIt(t) {
   const out = document.getElementById('sent');
@@ -695,18 +718,18 @@ const TOUR = [
 ];
 const LAST = TOUR.length + 1; // 0 is the letter, then the tour, then the film
 function gift(wrapped) {
-  stopGame(); Song.stop(); News.hush(); show = null; view = 'gift'; ++gen; app.inert = document.querySelector('nav').inert = true; over.onclick = null; clearTimeout(nextPic); getMoves(); keepAwake();
+  stopGame(); Song.stop(); News.hush(); show = null; view = 'gift'; ++gen; app.inert = document.querySelector('nav').inert = true; over.onclick = null; clearTimeout(nextPic); getMoves(); if (!wrapped) keepAwake(); // still wrapped, it may go to sleep: a gift that stays lit is a flat iPad
   step = wrapped ? 0 : Math.min(Math.max(load('gift', 1) - 1, 0), LAST); over.innerHTML = `<div class="gift"><div class="gs"></div></div>`; scene();
   const rest = async () => { for (const id of GIFTPICS) await photo(id).catch(() => {}); }; if (!wrapped) { Song.preload(); rest(); return; }
   over.firstChild.insertAdjacentHTML('beforeend', `${Show.HTML}<button class="wrapd" data-a="unwrap" aria-label="A gift for ${esc(cfg.name)} from ${esc(cfg.other)}. Open it."><i class="hl"></i><i class="hr"></i><i class="rv"></i><i class="rh"></i>${BOW}<span class="tag"><span class="big">${esc(cfg.name)}</span><span>From ${esc(cfg.other)}</span><b class="topen">Tap to open</b></span></button>`); over.querySelector('.gs').inert = true;
   // "Tap to open" appears once the pictures and the sound are in hand, so his tap never waits.
   const s = show = Show.mount(over.firstChild, calm), t0 = Date.now(), pics = Show.PICS.map(async id => { const u = await photo(id); s.im[id].src = u; await s.im[id].decode(); });
-  Promise.race([Promise.all([Promise.allSettled(pics), letterIn, Song.preload(), document.fonts.ready]), new Promise(r => setTimeout(r, 12000))]).then(() => { rest(); if (show !== s) return; over.querySelector('.wrapd').classList.add('ready'); if (SAVED && Song.source !== 'song') over.firstChild.insertAdjacentHTML('beforeend', '<button class="nosong" data-a="addsong">Stand-in drums for now. <b>Add the song</b></button>'); }); // preview only: Dad never sees this
+  Promise.race([Promise.all([Promise.allSettled(pics), letterIn, Song.preload(), document.fonts.ready]), new Promise(r => setTimeout(r, 20000))]).then(() => { rest(); if (show !== s) return; over.querySelector('.wrapd').classList.add('ready'); if (SAVED && Song.source !== 'song') over.firstChild.insertAdjacentHTML('beforeend', '<button class="nosong" data-a="addsong">Stand-in drums for now. <b>Add the song</b></button>'); }); // preview only: Dad never sees this
 }
 on('unwrap', (_, b) => {
   const s = show; if (!s || b.classList.contains('go1') || !b.classList.contains('ready')) return;
   const song = Song.source === 'song', p = Show.plan(song ? Song.beat : Song.SYNTH_CUES), box = over.firstChild; Song.start({ at: p.from }); // first, while the tap still counts
-  b.disabled = true; b.classList.add('go1'); box.querySelector('.nosong')?.remove(); const whole = s.im.tunnel.naturalWidth && s.im.stands.naturalWidth && box.querySelector('.gprint img');
+  b.disabled = true; b.classList.add('go1'); keepAwake(); box.querySelector('.nosong')?.remove(); const whole = s.im.tunnel.naturalWidth && s.im.stands.naturalWidth && box.querySelector('.gprint img');
   const land = () => { if (show !== s) return; show = null; removeEventListener('resize', turn); s.clear(); box.querySelectorAll('.wrapd,.gskip').forEach(e => e.remove()); box.classList.remove('open1'); const g = box.querySelector('.gs'); g.inert = false; save('gift', 1); g.querySelector('.ltr')?.focus({ preventScroll: true }); };
   const turn = () => { s.measure(); s.draw(last); }; let last = 0, from = null, soft = false;
   if (!whole) { s.clear(); box.classList.add('open1'); setTimeout(land, calm ? 0 : 2100); setTimeout(() => show || Song.fadeOut(5), 2500); return; } // pictures missing: straight to the letter
@@ -759,9 +782,9 @@ on('gdone', async (_, b) => {
   if (!sched) await Promise.race([loadSched(), new Promise(r => setTimeout(r, 6000))]); over.innerHTML = ''; wake?.release().catch(() => {}); wake = null; app.inert = document.querySelector('nav').inert = false; view = null; ask();
 });
 // While the gift is new, wrapping it again also forgets what was tapped in rehearsal. Later on it leaves his scores and games alone.
-on('rewrap', () => { const fresh = Date.now() - load('born', 0) < 10 * DAY; sure('Wrap the gift up again?', fresh ? 'Anything tapped while trying it out is cleared, so it opens like the first time. The song stays.' : 'His games and scores stay just as they are.', 'Wrap it up', 'Not now', () => {
+on('rewrap', () => { const fresh = Date.now() - load('born', 0) < 10 * DAY; sure('Wrap the gift up again?', fresh ? 'Anything tapped while trying it out is cleared, so it opens like the first time.' : 'His games and scores stay just as they are.', 'Wrap it up', 'Not now', () => {
   if (fresh) { const g = sched?.games.filter(x => x.done).at(-1); if (g) { delete games[g.id]; saveGames(); forget(g.id); } forget('deep'); Object.keys(localStorage).filter(k => /^wr\.(deep\.|news)/.test(k)).forEach(k => localStorage.removeItem(k)); }
-  form = null; save('gift', 0); gift(true);
+  form = null; save('gift', 0); Song.load().then(r => r ? gift(true) : songStep()); // saved first, so closing the app right away still leaves it wrapped
 }); });
 
 /* ---------- the opening song: his copy of it, kept on this device only ---------- */
@@ -789,7 +812,10 @@ function songStep() {
   stopGame(); Song.stop(); show = null; clearTimeout(nextPic); view = 'song'; ++gen; over.innerHTML = ''; app.inert = false; const n = document.querySelector('nav'); if (n) n.inert = false; save('gift', 'song');
   app.innerHTML = `<div class="lid"></div><main><div class="wrap form narrow"><h1>Add the opening song</h1><p class="soft">When ${esc(cfg.name)} taps the gift, "Thunderstruck" starts from its first note.${SAVED ? ' This is a preview on your own device. The song also has to be added on the iPad itself.' : ''}</p><section id="song"></section><div class="row" style="margin:0"><button class="btn g" data-a="wrapit">Wrap it without the song</button></div></div></main>`; songBox(); scrollTo(0, 0);
 }
-on('wrapit', () => { save('gift', 0); gift(true); }); on('addsong', songStep);
+on('wrapit', async () => {
+  const wrap = () => { save('gift', 0); gift(true); }; if (await Song.load()) return wrap();
+  sure('Wrap it without the song?', `"Thunderstruck" isn't on this device yet, so ${esc(cfg.name)} would hear stand-in drums instead.`, 'Wrap it anyway', 'Go back', wrap);
+}); on('addsong', songStep);
 
 on('songline', async (_, b) => {
   b.disabled = true; await Song.preload(); b.disabled = false; if (Song.source !== 'song') return songBox('The song didn\'t load. Choose it again.', true);
@@ -826,13 +852,13 @@ document.addEventListener('input', e => { if (e.target.dataset.f && form) form[e
 on('role', v => { if (form.role && form.role !== v) [form.name, form.other] = [form.other, form.name]; form.role = v; settings(); }); on('cancelcfg', () => { form = null; Song.stop(); go('today'); });
 on('swap', () => sure('Change how this device works?', 'A device set to "Watches live" shows every score right away.', 'Change it', 'Leave it alone', () => { form.swap = true; settings(); }));
 on('savecfg', async (_, b) => {
-  const f = form, err = t => { document.getElementById('ferr').textContent = t; b.disabled = false; }; f.name = f.name.trim(); f.other = f.other.trim(); f.code = f.code.toUpperCase().replace(/[^A-Z0-9]/g, ''); delete f.swap;
+  const f = form, err = t => { document.getElementById('ferr').textContent = t; b.disabled = false; if (b.textContent === 'Setting up…') b.textContent = 'Finish setup'; }; f.name = f.name.trim(); f.other = f.other.trim(); f.code = f.code.toUpperCase().replace(/[^A-Z0-9]/g, ''); delete f.swap;
   if (!f.role) return err('Choose who this device is for.'); if (!f.name || !f.other) return err('Fill in both names.'); if (f.code.length !== 12) return err('The family code is 12 letters and numbers.');
-  const fresh = !cfg; b.disabled = true;
+  const fresh = !cfg; b.disabled = true; if (fresh) b.textContent = 'Setting up…';
   if (cfg?.code !== f.code && !window.CONFIG.plainPhotos) { let k; try { k = await keyFor(f.code); await net('photos/laugh.bin', {}, 30000); } catch { return err('Can\'t reach the internet. Try again in a moment.'); } try { await openPhoto('laugh', k); } catch { return err('That code doesn\'t open the photos. Check it and try again.'); } }
   if (cfg && cfg.code !== f.code) { outbox = []; save('outbox', outbox); Object.keys(room).forEach(k => delete room[k]); save('room', room); }
   if (cfg?.code !== f.code) { photoKey = null; Object.keys(photos).forEach(k => { delete photos[k]; delete shown[k]; }); }
-  cfg = f; form = null; Song.stop(); save('cfg', cfg); navigator.storage?.persist?.().catch(() => {}); await loadSched(true); if (fresh) save('born', Date.now()); if (fresh && isDad()) return songStep(); fresh ? launch(() => go('today')) : go('today');
+  cfg = f; form = null; Song.stop(); if (fresh) { save('born', Date.now()); if (isDad()) save('gift', 'song'); } save('cfg', cfg); /* in this order, so closing the app here still comes back to the song */ navigator.storage?.persist?.().catch(() => {}); await loadSched(true); if (fresh && isDad()) return songStep(); fresh ? launch(() => go('today')) : go('today');
 });
 let askedAt = 0; // a double tap on the button before it must not answer this
 // First run on Dad's iPad: has he seen the last game? Nothing about it shows until he answers.
@@ -848,6 +874,7 @@ function launch(then) {
 }
 
 /* ---------- start ---------- */
+gather();
 const PAGES = { today, watch: () => isDad() ? watchList() : sideList(), play, team, roster: rosterTab, news };
 let hidAt = 0, onDay = dayNum();
 document.addEventListener('visibilitychange', () => {
@@ -855,7 +882,7 @@ document.addEventListener('visibilitychange', () => {
   if (hidAt && Date.now() - hidAt > 3 * 36e5) return location.reload(); if (dayNum() !== onDay || Date.now() - hidAt > 6e5) { onDay = dayNum(); go(tab); }
 });
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !SAVED) navigator.serviceWorker.register('sw.js').catch(() => {});
-addEventListener('online', () => { flush(); if (view === 'side') S?.tick?.(); if (cfg && !view && !dlg.open) loadSched(true); });
+addEventListener('online', () => { flush(); if (view === 'side') S?.tick?.(); if (cfg && !view && !dlg.open) loadSched(true).then(() => gaps && !view && !dlg.open && !root.classList.contains('deepon') && again()); });
 if (!cfg && window.CONFIG.demo) { cfg = { ...window.CONFIG.demo }; save('cfg', cfg); window.CONFIG.demoNote?.(put); save('born', Date.now()); isDad() ? songStep() : go('today'); loadSched(); }
 else if (cfg && isDad() && load('gift', 'done') !== 'done') { load('gift') === 'song' ? songStep() : gift(!load('gift', 0)); loadSched(); flush(); }
 else if (cfg) { load('launched', 0) !== dayNum() ? launch(() => go('today')) : go('today'); flush(); } else settings();

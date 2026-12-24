@@ -7,10 +7,10 @@ window.OpeningSong = (() => {
   const fail = (code, msg) => Object.assign(new Error(msg), { code });
 
   /* storage: raw bytes, not a Blob, so the copy never depends on Safari's Blob store */
-  const idb = (mode, run) => within(new Promise((y, n) => {
+  const idb = (mode, run, ms = 15000) => within(new Promise((y, n) => {
     const o = indexedDB.open(DB, 1); o.onupgradeneeded = () => o.result.createObjectStore('s'); o.onerror = () => n(o.error); o.onblocked = () => n(new Error('blocked'));
     o.onsuccess = () => { const d = o.result, t = d.transaction('s', mode), r = run(t.objectStore('s')); t.oncomplete = () => { d.close(); y(r.result); }; t.onerror = t.onabort = () => { d.close(); n(t.error || new Error('aborted')); }; };
-  }), 15000, 'storage timed out');
+  }), ms, 'storage timed out');
   const sum = b => { const u = new Uint32Array(b, 0, b.byteLength >> 2); let h = 2166136261; for (let i = 0; i < u.length; i++) h = Math.imul(h ^ u[i], 16777619); return h >>> 0; };
   const good = r => r && r.v === V && r.wav instanceof ArrayBuffer && r.wav.byteLength === r.bytes && r.bytes > 44 && sum(r.wav) === r.sum;
   const info = r => { const { wav, sum, v, ...x } = r; return x; };
@@ -67,11 +67,14 @@ window.OpeningSong = (() => {
   /* The original opening, for when there's no song. tools/opening-sound.js made it. */
   async function synth() { const r = await fetch('audio/opening.mp3'); if (!r.ok) throw new Error('no opening sound'); const b = await new OfflineAudioContext(2, 1, RATE).decodeAudioData(await r.arrayBuffer()); return wav([b.getChannelData(0), b.getChannelData(1)], RATE, 0, b.length, 1); }
 
+  // Storage can fail for a moment just after the device wakes. That isn't the same as having no song, so ask again before settling for the drums.
+  async function sure() { if (temp) return temp; for (let i = 0; ; i++) try { const r = await idb('readonly', o => o.get(KEY), 5000); return good(r) ? r : null; } catch { if (i === 2) return null; await new Promise(y => setTimeout(y, 500)); } }
+
   /* playing */
   let ready = null, kit = null, play = null;
   // Call when the wrapped box appears. Everything slow happens here, so the tap itself waits on nothing.
   const preload = () => ready ||= (async () => {
-    await saving; const r = await get().catch(() => null), w = r ? r.wav : await synth(); if (kit) URL.revokeObjectURL(kit.url);
+    await saving; const r = await sure(), w = r ? r.wav : await synth(); if (kit) URL.revokeObjectURL(kit.url);
     kit = { source: r ? 'song' : 'synth', beat: r ? r.beat : SYNTH_CUES, wav: w, seconds: (w.byteLength - 44) / 4 / RATE, url: URL.createObjectURL(new Blob([w], { type: 'audio/wav' })) }; fresh(); return { source: kit.source, seconds: kit.seconds, beat: kit.beat };
   })().catch(e => { ready = null; kit = null; return { source: 'silent', seconds: 0, cues: null, error: String(e) }; });
   const fresh = () => { kit.el = new Audio(); kit.el.preload = 'auto'; kit.el.src = kit.url; kit.el.load(); }; // a new element each time: iOS 26 can leave a reused one "playing" in silence

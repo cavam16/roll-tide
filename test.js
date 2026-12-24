@@ -50,3 +50,6 @@ import('./tools/roster.mjs').then(({ build, heard, due }) => {
     const k = JSON.stringify([r.list[0].y, r.list[0].h, r.list[0].opp]); if (k === last) same++; last = k; }
   console.log('ok, Bama history checked for 1461 days,', ex, 'exact,', same, 'repeat the day before'); }
 require('child_process').execFileSync('node', [__dirname + '/tools/version.mjs', 'check'], { stdio: 'inherit' });
+// Every shipped script has to at least start. One typo here is a blank screen.
+for (const f of fs.readdirSync(__dirname).filter(f => f.endsWith('.js') && f !== 'test.js')) new (require('vm').Script)(fs.readFileSync(`${__dirname}/${f}`, 'utf8'), { filename: f });
+console.log('ok, every script reads cleanly');

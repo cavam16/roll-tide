@@ -6,14 +6,17 @@ const H = 36e5, US = 'Alabama', RIVALS = ['Auburn', 'Tennessee', 'Georgia', 'LSU
 export const WINDOWS = { 2027: ['2027-01-04', '2027-01-13'] };
 export const cycle = now => { const d = new Date(now); return d.getUTCFullYear() + (d.getUTCMonth() >= 7 ? 1 : 0); };
 export const key = n => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+(jr\.?|sr\.?|ii|iii|iv)$/, '').replace(/[^a-z ]/g, '');
-const LEAVING = /\b(enter(s|ing)?|enters|hits?|headed|heading)\b.*\bportal\b/i, NOT = /\b(won't|not|without|withdraws?|avoid|instead|if|could|may|might|should|after|former|ex-|target\w*|visit\w*)\b/i, STAYING = /\bre-?sign(s|ed|ing)?\b|\bwithdr[ae]w(s|n|ing)?\b.*\bportal\b/i;
+const NOT = /\b(won't|not|without|withdr\w*|avoid|instead|if|could|may|might|should)\b/i, STAYING = /\bre-?sign(s|ed|ing)?\b|\bwithdr[ae]w(s|n|ing)?\b.*\bportal\b/i;
+// The name has to be the one doing it: "Lee enters the portal", "loses Lee to the portal". Not "Russell reacts to a receiver entering".
+const goes = (t, n) => new RegExp(`\\b${n}( (jr|sr|ii|iii|iv))? ((is|has|will|plans|intends|expected|set|to|officially|reportedly|now) )*(enter(s|ing|ed)?|hits?|hitting|head(s|ed|ing)) .*\\bportal\\b|\\b(loses?|losing|lost) (.* )?${n}( (jr|sr|ii|iii|iv))? (to|in) .*\\bportal\\b`).test(t);
 // A headline counts only when it carries a current player's full name, so a typo or a rumor about someone else never moves a player.
 export function heard(news, men) {
   const out = { kept: [], leaving: [] };
   for (const n of news) {
     for (const part of n.title.split(/[,;:|]|\.\s/)) { // name and verb must share a clause: "RBs re-sign, Jayvin James update" says nothing about James
-      const t = ' ' + key(part) + ' ', who = men.filter(m => t.includes(' ' + key(m.name) + ' ') || t.includes(' ' + key(m.name) + 's ')); if (who.length !== 1) continue;
-      const list = LEAVING.test(part) && !NOT.test(n.title) ? out.leaving : STAYING.test(part) && !/\b(won't|not|could|may|might|should|until|before)\b/i.test(part) ? out.kept : null;
+      const t = ' ' + key(part) + ' ', who = men.filter(m => t.includes(' ' + key(m.name) + ' ') || t.includes(' ' + key(m.name) + 's '));
+      if (!NOT.test(n.title)) { const off = who.filter(m => goes(t, key(m.name))); if (off.length) { off.forEach(m => out.leaving.push({ ...m, at: n.at, url: n.url, source: n.source })); break; } } if (who.length !== 1) continue;
+      const list = STAYING.test(part) && !/\b(won't|not|could|may|might|should|until|before)\b/i.test(part) ? out.kept : null;
       if (list) { list.push({ ...who[0], at: n.at, url: n.url, source: n.source }); break; }
     }
   }

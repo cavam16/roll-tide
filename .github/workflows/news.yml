@@ -18,7 +18,9 @@ jobs:
         with: { node-version: 22 }
       - run: |
           mkdir out
-          git fetch --depth=1 origin news 2>/dev/null && git show FETCH_HEAD:news.json > prev.json || echo '{}' > prev.json
+          git ls-remote --heads origin news > heads   # if this or the fetch fails, stop: better an hour late than starting from nothing
+          if [ -s heads ]; then git fetch --depth=1 origin news; fi
+          git show FETCH_HEAD:news.json > prev.json 2>/dev/null || echo '{}' > prev.json
           git show FETCH_HEAD:roster.json > prevr.json 2>/dev/null || echo '{}' > prevr.json
           node tools/feeds.mjs out/news.json prev.json || cp prev.json out/news.json
           node tools/roster.mjs out/roster.json prevr.json out/news.json || cp prevr.json out/roster.json

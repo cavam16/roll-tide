@@ -30,6 +30,8 @@
     let low = 0, q = 0;
     ps.forEach(p => { if (p.q !== q) { q = p.q; low = 900; } low = p.c = Math.min(low, p.hold ?? p.c); delete p.hold; });
     // A score never goes down. If a later play shows fewer points, the earlier number came from the future.
+    // Only a scoring play may move the score. Some feeds stamp a later score on ordinary plays, or list overtime first.
+    let sh = 0, sa = 0; ps.forEach(p => { if (p.scoring && p.rawHome >= sh && p.rawAway >= sa) { sh = p.rawHome; sa = p.rawAway; } p.home = sh; p.away = sa; });
     let h = Infinity, a = Infinity;
     for (let i = ps.length - 1; i >= 0; i--) { ps[i].home = h = Math.min(h, ps[i].home); ps[i].away = a = Math.min(a, ps[i].away); }
     const map = new Map(ps.map((p, i) => [p.k, i]));

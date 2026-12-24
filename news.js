@@ -22,7 +22,7 @@ function fromGame(s) {
 const fromFeeds = f => [...(f?.news || []).map(i => ({ ...i, kind: 'read', text: '', pic: '' })), ...(f?.shows || []).map(i => ({ ...i, kind: 'listen', text: '', source: i.show }))];
 function pool(espn, feeds, games = []) {
   const m = new Map(); for (const i of [...fromEspn(espn), ...games.flatMap(fromGame), ...fromFeeds(feeds)]) m.set(i.id, { ...m.get(i.id), ...i, text: i.text || m.get(i.id)?.text || '' });
-  return [...m.values()].filter(i => i.at).sort((a, b) => b.at - a.at);
+  return [...m.values()].filter(i => i.at && i.title).sort((a, b) => b.at - a.at);
 }
 
 /* ---------- spoilers ---------- */

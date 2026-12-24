@@ -1,7 +1,7 @@
 // Deep Ball: one game a day. No. 1 is Wednesday, December 23, 2026. A year runs 1926 to 2026, a number 0 to 100.
 // opp.q is what they really scored by quarter. Add whole weeks (7 days, Wednesday first) so Saturdays stay hardest.
 window.DAYS = [
-{opp:{name:'Tennessee',ab:'TENN',c:'#ff8200',e:'🍊',q:[0,3,0,7]},game:'October 24, 2009',real:[12,10],note:'Terrence Cody blocked the last kick with his helmet off.',espn:292970333,
+{opp:{name:'Tennessee',ab:'TENN',c:'#ff8200',e:'🍊',q:[0,3,0,7]},game:'October 24, 2009',real:[12,10],note:'Terrence Cody blocked the last kick, then threw off his helmet.',espn:292970333,
  qs:[
  {k:'n',t:'Fourth and goal at Auburn, 2023. How many yards out was Jalen Milroe’s throw to Isaiah Bond?',clue:'They called the play Gravedigger. A first down was out of the question.',a:31,f:'Fourth and 31. Milroe to Bond, back corner, and Alabama won 27–24.',src:'ESPN 401520427'},
  {k:'y',t:'The goal line stand. Alabama stops Penn State at the one in the Sugar Bowl, on New Year’s Day of what year?',clue:'It won Bear Bryant his fifth national title. He coached until 1982.',a:1979,f:'Barry Krauss met Mike Guman at the top on fourth down. Alabama won 14–7.',src:'allstatesugarbowl.org'},

@@ -17,12 +17,14 @@
     const lead = nm('^\\s*NAME'), who = n => { const m = M.find(m => m.name === n); return n ? m || { name: n, no: '' } : null; };
     const run = m => m ? +m[1] : null;
     const yards = s => { let m; if (/for no gain|no gain/.test(s)) return 0; if (m = /loss of (\d+)/.exec(s) || /for (\d+) yards? loss/.exec(s)) return -m[1]; if (m = /(?:for|gain of) (-?\d+) y(?:ar)?ds?/i.exec(s) || /(\d+) Yd/.exec(s)) return +m[1]; return p.yards; };
-    const y = n => `${n} yard${n === 1 ? '' : 's'}`, td = /TOUCHDOWN|for a TD| TD\b|Yd (Run|pass|Rush)|Touchdown/.test(t + p.type) && !/NO PLAY/.test(t), first = /1ST down/i.test(t) && !td;
+    const y = n => `${n} yard${n === 1 ? '' : 's'}`, td = /TOUCHDOWN|for a TD| TD\b|Yd (Run|pass|Rush)|Touchdown/.test(t + p.type) && !/NO PLAY|nullified/i.test(t), first = /1ST down/i.test(t) && !td;
     const side = td && (p.kind === 'pass' && /intercept/i.test(t) ? p.team === bama ? opp.name : 'Alabama' : team(p.team));
-    const cheer = s => td ? ` Touchdown, ${s || side}${(s || side) === 'Alabama' ? '!' : '.'}` : first ? ' First down.' : '';
+    // Whose touchdown it was is read off the scoreboard where it can be. Returns are easy to credit to the wrong team.
+    const k = td ? g.plays.indexOf(p) : -1, was = g.plays[k - 1], hb = g.home.id === bama, rise = h => k < 0 ? 0 : (h ? p.home : p.away) - (was ? h ? was.home : was.away : 0), real = rise(hb) >= 6 ? 'Alabama' : rise(!hb) >= 6 ? opp.name : '';
+    const cheer = s => td ? ` Touchdown, ${real || s || side}${(real || s || side) === 'Alabama' ? '!' : '.'}` : first ? ' First down.' : '';
     const two = /attempt Successful|Two-point.*GOOD|for Two-Point/i.test(t) ? ' The two-point try is good, too.' : '';
     const fum = /fumble|muffed/i.test(t) ? (() => { const r = /recovered by (\w+)/.exec(t); return r ? ` He loses the ball, and ${at(r[1])} ${at(r[1]) === team(p.team) ? 'gets it back' : 'has it'}.`.replace('He loses the ball', 'Fumble').replace(', and', ':') : ' Fumble.'; })() : '';
-    const out = (text, x = {}) => ({ text: text.replace(/Alabama Offense/g, team(p.team)).replace(/[‹›]/g, '').replace(/([JS]r\.)\./g, '$1').replace(/\s+/g, ' ').trim(), td, side: td ? side : '', ...x });
+    const out = (text, x = {}) => ({ text: text.replace(/Alabama Offense/g, team(p.team)).replace(/[‹›]/g, '').replace(/([JS]r\.)\./g, '$1').replace(/\s+/g, ' ').trim(), td, side: td ? side : '', ...x, ...(real ? { side: real } : {}) });
 
     const pen = /PENALTY ([A-Za-z]+)\s+([A-Z][A-Za-z' \/-]*?)\s*(?:\([^)]*\))?\s*(\d+) yards?/.exec(t) || (m => m && [m[0], m[1], m[3], m[2]])(/^([A-Za-z& ]+?) penalty (\d+) yard (.+?)(?: on .*)? accepted/i.exec(t)) || (m => m && [m[0], m[1], m[2], m[3]])(/^([A-Za-z& ]+?) Penalty,? ([A-Z][^(]+?)(?: on [^(]*)? \(-?(\d+) Yards?\)/i.exec(t)) || (m => m && [m[0], m[1], m[3] || 0, m[2]])(/penalty ([A-Z]{2,}) ([a-z][a-z ]+?)(?: \([^)]*\))? (\d+) yards/i.exec(t)) || (m => m && [m[0], m[1], 0, m[2]])(/^([A-Za-z&. ]+?) Penalty, ([^(]+?) (?:\(|to the)/i.exec(t));
     if (pen && !/^\d+$/.test(pen[3])) [pen[2], pen[3]] = [pen[3], pen[2]];

@@ -90,6 +90,7 @@ body.game{background:var(--night);color:#fff;color-scheme:dark;overflow:hidden}
 .pin.no{background:#2c2829;color:#fff}
 .call{padding:4px var(--pad) 20px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px;align-items:end}
 .call h1{font-size:clamp(28px,3.5vw,42px);line-height:1.12;letter-spacing:-.026em;font-weight:700;text-wrap:balance;animation:rise .5s var(--out) both}.call .k{color:#ffffffc9;font-size:20px;margin-bottom:8px}
+.msg,.nt,.thread p{overflow-wrap:anywhere}
 .msg{background:#fff;color:#17120f;border-radius:26px 26px 26px 7px;padding:16px 22px;font-size:21px;line-height:1.32;animation:rise .5s .7s var(--out) both}.msg b{display:block;font-size:17px;color:#9e1b32}
 .dock{display:grid;grid-template-columns:auto 1fr auto;gap:14px;padding:0 var(--pad) max(22px,env(safe-area-inset-bottom))}
 .dock button{height:76px;border-radius:38px;font-size:19px;font-weight:650;padding:0 28px;background:#ffffff1c}.dock .go{background:#fff;color:#17120f;font-size:25px;text-align:center;font-weight:700}
