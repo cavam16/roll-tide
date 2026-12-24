@@ -1,0 +1,9 @@
+family-code.txt
+letter.txt
+*.jpg
+*.jpeg
+*.heic
+*.m4a
+*.mp3
+!audio/opening.mp3
+.DS_Store

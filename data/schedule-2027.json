@@ -1,0 +1,86 @@
+[
+{
+"date": "2027-08-28",
+"opp": "Marshall",
+"ha": "home",
+"city": "Tuscaloosa, AL",
+"espnId": "276"
+},
+{
+"date": "2027-09-04",
+"opp": "Mississippi State",
+"ha": "home",
+"city": "Tuscaloosa, AL",
+"espnId": "344"
+},
+{
+"date": "2027-09-11",
+"opp": "Mercer",
+"ha": "home",
+"city": "Tuscaloosa, AL",
+"espnId": "2382"
+},
+{
+"date": "2027-09-18",
+"opp": "Ohio State",
+"ha": "away",
+"city": "Columbus, OH",
+"espnId": "194"
+},
+{
+"date": "2027-10-02",
+"opp": "Missouri",
+"ha": "home",
+"city": "Tuscaloosa, AL",
+"espnId": "142"
+},
+{
+"date": "2027-10-09",
+"opp": "Arkansas",
+"ha": "away",
+"city": "Fayetteville, AR",
+"espnId": "8"
+},
+{
+"date": "2027-10-16",
+"opp": "Tennessee",
+"ha": "home",
+"city": "Tuscaloosa, AL",
+"espnId": "2633"
+},
+{
+"date": "2027-10-23",
+"opp": "Texas",
+"ha": "home",
+"city": "Tuscaloosa, AL",
+"espnId": "251"
+},
+{
+"date": "2027-10-30",
+"opp": "Ole Miss",
+"ha": "away",
+"city": "Oxford, MS",
+"espnId": "145"
+},
+{
+"date": "2027-11-13",
+"opp": "Oklahoma",
+"ha": "away",
+"city": "Norman, OK",
+"espnId": "201"
+},
+{
+"date": "2027-11-20",
+"opp": "Florida",
+"ha": "home",
+"city": "Tuscaloosa, AL",
+"espnId": "57"
+},
+{
+"date": "2027-11-27",
+"opp": "Auburn",
+"ha": "away",
+"city": "Auburn, AL",
+"espnId": "2"
+}
+]

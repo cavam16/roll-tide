@@ -1,0 +1,31 @@
+name: News
+on:
+  schedule:
+    - cron: '17 9-23,0-4 * * *'   # hourly, about 4am to 11pm Central, off the busy top of the hour
+  workflow_dispatch:
+permissions:
+  contents: write    # pushes two files to the "news" branch, never to the site itself
+  actions: write     # re-arms this schedule, which GitHub switches off after 60 quiet days
+concurrency: { group: news }
+jobs:
+  news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: |
+          mkdir out
+          git fetch --depth=1 origin news 2>/dev/null && git show FETCH_HEAD:news.json > prev.json || echo '{}' > prev.json
+          git show FETCH_HEAD:roster.json > prevr.json 2>/dev/null || echo '{}' > prevr.json
+          node tools/feeds.mjs out/news.json prev.json || cp prev.json out/news.json
+          node tools/roster.mjs out/roster.json prevr.json out/news.json || cp prevr.json out/roster.json
+          cd out && git init -q -b news
+          git config user.name news && git config user.email news@users.noreply.github.com
+          git add news.json roster.json && git commit -qm "Update headlines"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" news
+          gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/news.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CFBD_KEY: ${{ secrets.CFBD_KEY }}   # free key from collegefootballdata.com, see README
