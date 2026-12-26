@@ -877,7 +877,7 @@ function ask() {
 }
 on('notseen', () => Date.now() - askedAt > 900 && go('today')); on('seenit', id => { if (Date.now() - askedAt < 900) return; G(id).status = 'seen'; saveGames(); go('today'); });
 function launch(then) {
-  save('launched', dayNum()); let done = false; const end = () => { if (done) return; done = true; over.innerHTML = ''; over.onclick = null; };
+  save('launched', dayNum()); let done = false; const end = () => { if (done) return; done = true; if (over.querySelector('.launch')) { over.innerHTML = ''; over.onclick = null; } };
   const start = u => { over.innerHTML = `<div class="launch" role="img" aria-label="Roll Tide Cavanaugh"><img src="${u}" alt=""><h1 class="big">Roll Tide Cavanaugh</h1></div>`; over.onclick = end; setTimeout(then, 700); setTimeout(end, 1900); };
   loadSched(); if (calm) return then(); app.innerHTML = '<div style="position:fixed;inset:0;background:#000"></div>'; Promise.race([photo('tunnel'), new Promise((_, r) => setTimeout(r, 1200))]).then(async u => { const i = new Image(); i.src = u; await i.decode(); start(u); }).catch(then);
 }
