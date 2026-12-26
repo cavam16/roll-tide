@@ -285,8 +285,10 @@ on('nonote', () => { put('home', 'note', null); dlg.close(); refresh(); });
 async function today(my) {
   if (!sched) return feedDown();
   const g = unseen()[0], done = sched.games.filter(x => x.done), last = done.at(-1), live = !isDad() && sched.games.find(x => started(x) && !x.done);
-  const fresh = !g && !live && last && (isDad() ? Date.now() - (G(last.id).seenAt || 0) < 1.5 * DAY : Date.now() - Date.parse(last.date) < 2 * DAY);
-  const next = g || fresh || live ? null : await nextGame().catch(() => null); if (my !== gen || view) return;
+  let fresh = !g && !live && last && (isDad() ? Date.now() - (G(last.id).seenAt || 0) < 1.5 * DAY : Date.now() - Date.parse(last.date) < 2 * DAY);
+  let next = g || live ? null : await nextGame().catch(() => null); if (my !== gen || view) return;
+  // In season the game he just finished leads for a day. With weeks to go until the next one, the countdown keeps its place.
+  if (fresh && next && until(next) > 21) fresh = false; if (fresh) next = null;
   if (live && !sided) { sided = true; return openSide(live.id); } // a game is on: open right where he can say it
   const dg = !isDad() && (live || last);
   let hero, first = '';
