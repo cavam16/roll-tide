@@ -45,7 +45,7 @@ The trip countdown on Today is locked the same way: a text file holding `{"date"
 
 ## Check it
 
-After changing any file, run `node tools/version.mjs`. The app opens from the copy saved on the device, and that stamp is how it learns there is a new one; the change shows the second time the app is opened. (`config.js` and the letter are noticed without it.)
+After changing any file, run `node tools/version.mjs`. The app opens from the copy saved on the device, and that stamp is how it learns there is a new one. It downloads the new version in the background and switches to it by itself when nothing is going on. (`config.js` and the letter are noticed without it.)
 
 `node test.js` checks the order of plays, the score, and that no button ever shows a play too early. It also accepts saved ESPN game files.
 

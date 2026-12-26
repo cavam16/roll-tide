@@ -107,7 +107,7 @@ function pod(id, at) {
   if (epId !== id) { epId = id; au.src = e.audio; mark(id); if ('mediaSession' in navigator && window.MediaMetadata) { navigator.mediaSession.metadata = new MediaMetadata({ title: e.title, artist: e.show }); navigator.mediaSession.setActionHandler('seekbackward', () => au.currentTime -= 15); navigator.mediaSession.setActionHandler('seekforward', () => au.currentTime += 30); } }
   if (at != null) { const go = () => { au.currentTime = at; }; au.readyState ? go() : au.addEventListener('loadedmetadata', go, { once: true }); au.play().catch(() => {}); } else au.paused ? au.play().catch(() => {}) : au.pause();
 }
-News.hush = () => au.pause(); // one sound at a time
+News.playing = () => !au.paused; News.hush = () => au.pause(); // one sound at a time
 function mark(id) { if (!S.seen[id]) { S.seen[id] = S.now; S.save?.(S.seen); } }
 
 /* ---------- the one-minute briefing ---------- */
