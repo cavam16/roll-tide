@@ -449,3 +449,4 @@ dialog.tale .scr{aspect-ratio:16/9;position:relative;background:var(--mesh),#5c0
 button,a,[role=button]{touch-action:manipulation}
 .brief .fin .btn{animation:none;box-shadow:none}.brief .quiet{padding:0 24px}@media(min-width:601px){.sl .sp{container-type:inline-size}.sl .art.type .mark{font-size:30cqw}}
 .gr .p:empty{display:none}.plane .up{bottom:272px}.rec,.sect .link{flex:none}.sect .link{white-space:nowrap}@media(max-width:400px){.season em{font-size:13px}}
+.trip .num{font-size:clamp(120px,19vw,210px);line-height:.86}.trip h2{font-size:clamp(26px,3.6vw,38px);max-width:15em}.trip .soft{font-size:19px}.trip div{padding:34px}@media(max-width:600px){.trip div{padding:24px 22px 28px}.trip img{max-height:300px}}

@@ -41,6 +41,8 @@ After "Finish setup" it asks for the opening song. Choose the file you bought: i
 
 The letter is locked with the family code. To change it, edit your copy outside this repository and run `node tools/letter.mjs <letter.txt> <family code file>`.
 
+The trip countdown on Today is locked the same way: a text file holding `{"date":"YYYY-MM-DD","opp":"…","place":"…"}`, then `node tools/letter.mjs <trip.txt> <family code file> trip`. The card goes away by itself the day after.
+
 ## Check it
 
 After changing any file, run `node tools/version.mjs`. The app opens from the copy saved on the device, and that stamp is how it learns there is a new one; the change shows the second time the app is opened. (`config.js` and the letter are noticed without it.)
