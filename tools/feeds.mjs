@@ -16,11 +16,14 @@ const tag = (x, t) => (x.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`)) || 
 const secs = s => String(s || '').split(':').reduce((a, b) => a * 60 + +b, 0);
 const https = u => /^https:\/\//.test(u) ? u : '';
 export const NOTFOOTBALL = /basketball|hoops|\bNBA\b|\bWNBA\b|softball|baseball|gymnast|volleyball|soccer|\bgolf\b|tennis|swim|rowing|wrestl|track and field|Nate Oats|Final Four|March Madness|\bbuckets\b|non-?conference|\b(5|five|four|three)-star guard|Game Central Rundown|\b\d{2,3}-\d{2,3} (loss|win)|Hawkeyes|Athletes of the Week|Hall of Fame Class/i;
+// In winter these phrases mean basketball; in September they mean football.
+const HOOPS = /NCAA Tournament|SEC (opener|play)\b|conference play|sports movies|\bseed\b/i, winter = at => [10, 11, 0, 1, 2].includes(new Date(at).getUTCMonth());
+export const ball = i => !NOTFOOTBALL.test(i.title) && !(winter(i.at) && HOOPS.test(i.title));
 // The blurb and photo caption are read to tell the sport, then thrown away.
 const otherSport = x => { const t = text(x) + (x.match(/caption="([^"]*)"/) || [])[1]; return /basketball|Nate Oats|gymnast|softball|baseball|on the hardwood/i.test(t) && !/football|quarterback|linebacker|DeBoer|\bbowl\b/i.test(t); };
 export function parseNews(xml, f) {
   return (xml.match(/<item>[\s\S]*?<\/item>/g) || []).map(x => ({ id: f.id + ':' + text(tag(x, 'guid') || tag(x, 'link')), title: text(tag(x, 'title')), url: https(text(tag(x, 'link'))), source: f.name, at: new Date(text(tag(x, 'pubDate'))).getTime() }))
-    .map((i, n) => ({ ...i, n })).filter(i => i.title && i.url && i.at && !NOTFOOTBALL.test(i.title) && !otherSport((xml.match(/<item>[\s\S]*?<\/item>/g))[i.n])).map(({ n, ...i }) => i);
+    .map((i, n) => ({ ...i, n })).filter(i => i.title && i.url && i.at && ball(i) && !otherSport((xml.match(/<item>[\s\S]*?<\/item>/g))[i.n])).map(({ n, ...i }) => i);
 }
 export function parseShow(xml, f) {
   return (xml.match(/<item>[\s\S]*?<\/item>/g) || []).slice(0, 4).map(x => {

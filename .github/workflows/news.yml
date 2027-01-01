@@ -1,7 +1,7 @@
 name: News
 on:
   schedule:
-    - cron: '17 9-23,0-4 * * *'   # hourly, about 4am to 11pm Central, off the busy top of the hour
+    - cron: '7,27,47 9-23,0-4 * * *'   # about 4am to 11pm Central. GitHub skips many of these, so there are three tries an hour; the paid-for calls are still made once an hour at most
   workflow_dispatch:
   push: { branches: [main], paths: ['tools/feeds.mjs', 'tools/roster.mjs', '.github/workflows/news.yml'] }
 permissions:
